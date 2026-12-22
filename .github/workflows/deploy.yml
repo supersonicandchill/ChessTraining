@@ -1,0 +1,40 @@
+name: Build and deploy
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.12' }
+      - name: Unit tests
+        run: node --test tests/*.test.js
+      - name: Build verified puzzle set (first time only)
+        run: |
+          if [ ! -f data/puzzles.json ]; then
+            pip install chess zstandard
+            curl -sSfL -o /tmp/puzzles.csv.zst https://database.lichess.org/lichess_db_puzzle.csv.zst
+            python tools/build_puzzles.py /tmp/puzzles.csv.zst data/puzzles.json
+            git config user.name github-actions
+            git config user.email github-actions@users.noreply.github.com
+            git add data/puzzles.json
+            git commit -m "Add engine-verified puzzle set"
+            git push
+          fi
+      - name: Publish site to gh-pages
+        run: |
+          mkdir /tmp/site && cp -r index.html css js vendor data LICENSE /tmp/site/ && touch /tmp/site/.nojekyll
+          cd /tmp/site && git init -q -b gh-pages
+          git config user.name github-actions
+          git config user.email github-actions@users.noreply.github.com
+          git add -A && git commit -qm "Deploy ${GITHUB_SHA}"
+          git push -f "https://x-access-token:${GITHUB_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" gh-pages
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

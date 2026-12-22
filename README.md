@@ -10,6 +10,8 @@ Live: https://supersonicandchill.github.io/ChessTraining/
 3. For each position: name the idea, (on deep ones) list candidate moves, play your move, predict the reply, read the explanation.
 4. **Games**: after a game with a real opponent, paste the PGN or tap the moves in. The three costliest mistakes are listed; clear-cut ones become exercises.
 5. **Patterns** is the library. **Progress** shows each skill separately, plus history.
+6. **Players**: pick one of three at the top before training; **Rename** sets the name. Each has separate progress on this device. These are not password protected.
+7. **Replay**: replay the last session from Today, or any past session or position from Progress. Replays are not scored.
 
 Progress lives only in this browser on this device. There is no account and no sync.
 

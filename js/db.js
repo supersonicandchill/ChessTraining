@@ -1,11 +1,13 @@
 // Everything stays in this browser (IndexedDB). Nothing is sent anywhere.
-const STORES = ['states', 'attempts', 'games', 'personal'];
+import { current, dbName } from './players.js';
+const STORES = ['states', 'attempts', 'games', 'personal', 'sessions'];
+const NAME = dbName(current()); // fixed for the life of the page; switching player reloads it
 let dbp;
 function open() {
   return dbp ||= new Promise((res, rej) => {
-    const r = indexedDB.open('chess-training', 1);
+    const r = indexedDB.open(NAME, 2);
     r.onupgradeneeded = () => STORES.forEach(s => r.result.objectStoreNames.contains(s) || r.result.createObjectStore(s, { keyPath: 'id', autoIncrement: s === 'attempts' }));
-    r.onsuccess = () => res(r.result);
+    r.onsuccess = () => { r.result.onversionchange = () => r.result.close(); res(r.result); };
     r.onerror = () => rej(r.error);
   });
 }

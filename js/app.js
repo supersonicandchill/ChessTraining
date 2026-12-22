@@ -4,12 +4,13 @@ import { features, QUESTIONS } from './features.js';
 import { review, newState, mastered, INTERVALS, DAY } from './srs.js';
 import { buildSession, ranked } from './session.js';
 import * as db from './db.js';
+import { PLAYERS, current, nameOf, choose, rename } from './players.js';
 import * as engine from './engine.js';
 import { analyseGame, parseGame, describe, uci } from './analysis.js';
 import { Board, loadPieces } from './board.js';
 
 const app = document.getElementById('app');
-let data = { puzzles: [], meta: {} }, states = {}, attempts = [], games = [], personal = [], session = null;
+let data = { puzzles: [], meta: {} }, states = {}, attempts = [], games = [], personal = [], sessions = [], session = null;
 
 const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const h = html => { const t = document.createElement('template'); t.innerHTML = html.trim(); return t.content.firstElementChild; };
@@ -20,9 +21,22 @@ const sanOf = (fen, u) => { try { return new Chess(fen).move({ from: u.slice(0, 
 const sanLine = (fen, moves) => { const c = new Chess(fen), out = []; for (const u of moves) { try { out.push(c.move({ from: u.slice(0, 2), to: u.slice(2, 4), promotion: u[4] }).san); } catch { break; } } return out.join(' '); };
 
 async function reload() {
-  [attempts, games, personal] = await Promise.all([db.all('attempts'), db.all('games'), db.all('personal')]);
+  [attempts, games, personal, sessions] = await Promise.all([db.all('attempts'), db.all('games'), db.all('personal'), db.all('sessions')]);
   states = Object.fromEntries((await db.all('states')).map(s => [s.id, s]));
 }
+
+// ---------- Replay ----------
+// Replays are practice only: they never change mastery, review dates or the progress numbers.
+function itemFor(a) {
+  if (a.area === 'game') return personal.find(p => p.id === a.puzzleId) || null;
+  if (a.area === 'positional') {
+    const z = data.puzzles.find(z => `${a.family}:${z.id}` === a.puzzleId);
+    return z ? { id: a.puzzleId, family: a.family, fen: z.fen, answers: features(z.fen)[a.family], positional: true, source: z.source, rating: z.rating } : null;
+  }
+  return data.puzzles.find(z => z.id === a.puzzleId) || null;
+}
+function replaySession(s) { session = { focus: s.focus, items: s.items, i: 0, started: Date.now(), results: [], replay: true }; exercise(); }
+const sessionLabel = s => `${new Date(s.at).toLocaleString()} · ${byId[s.focus]?.name || 'Training'} · ${s.items.length} positions`;
 
 // ---------- Today ----------
 function today() {
@@ -37,7 +51,16 @@ function today() {
   const f = plan.focus, card = h(`<div class="card"><p class="muted">Most valuable thing to learn today</p>
     <h1>${esc(f.name)}</h1><p>${esc(f.idea)}</p><p><b>What to look for:</b> ${esc(f.cue)}</p>
     <p class="muted">${plan.items.length} positions · about 15–20 minutes · ${done} answered today</p></div>`);
-  card.append(btn('Start training', () => { session = { ...plan, i: 0, started: Date.now(), results: [] }; exercise(); }, 'primary'));
+  card.append(btn('Start training', async b => {
+    b.disabled = true;
+    const started = Date.now();
+    session = { ...plan, i: 0, started, results: [] };
+    await db.put('sessions', { id: started, at: started, focus: f.id, items: plan.items });
+    await reload();
+    exercise();
+  }, 'primary'));
+  const last = sessions.at(-1);
+  if (last) card.append(btn('Replay last session', () => replaySession(last)));
   app.append(card, h('<h2>Current weaknesses</h2>'), h(`<div class="card">${weak.length
     ? weak.map(s => `<div>${esc(byId[s.id]?.name || s.id)}: ${s.ok}/${s.seen} correct</div>`).join('')
     : 'None measured yet. They appear after a few sessions.'}</div>`),
@@ -47,6 +70,7 @@ function today() {
 // ---------- Training ----------
 async function exercise(single) {
   const item = single || session.items[session.i];
+  const replaying = !!(single?.replay || session?.replay);
   if (!item) return summary();
   setNav('today');
   app.innerHTML = '';
@@ -58,7 +82,7 @@ async function exercise(single) {
   const rec = { puzzleId: item.id, family: item.family, identified: null, move: null, calc: null, candidates: null, role: item.role };
   const t0 = Date.now();
   const pat = byId[item.family];
-  const say = (...n) => { panel.innerHTML = ''; panel.append(h(`<p class="muted">${esc(item.role || pat?.name || '')}${session ? ` · ${session.i + 1} of ${session.items.length}` : ''}</p>`), ...n); };
+  const say = (...n) => { panel.innerHTML = ''; panel.append(h(`<p class="muted">${replaying ? 'Replay (not scored) · ' : ''}${esc(item.role || pat?.name || '')}${session ? ` · ${session.i + 1} of ${session.items.length}` : ''}</p>`), ...n); };
 
   const finish = async extra => {
     rec.ms = Date.now() - t0;
@@ -69,15 +93,17 @@ async function exercise(single) {
     rec.review = !!prev && prev.seen > 0 && rec.at >= prev.due;
     rec.transfer = !item.personal && !item.repeat && !!prev?.seen;
     rec.success = success;
-    await db.put('attempts', rec);
-    if (item.personal) {
-      const box = success ? Math.min((item.box || 0) + 1, INTERVALS.length - 1) : 1;
-      const { role, ...stored } = item;
-      await db.put('personal', { ...stored, box, due: Date.now() + INTERVALS[box] * DAY - DAY / 4 });
-    } else await db.put('states', review(prev || newState(item.family), { success, puzzleId: item.id }));
+    if (!replaying) {
+      await db.put('attempts', rec);
+      if (item.personal) {
+        const box = success ? Math.min((item.box || 0) + 1, INTERVALS.length - 1) : 1;
+        const { role, ...stored } = item;
+        await db.put('personal', { ...stored, box, due: Date.now() + INTERVALS[box] * DAY - DAY / 4 });
+      } else await db.put('states', review(prev || newState(item.family), { success, puzzleId: item.id }));
+    }
     await reload();
     session?.results.push(rec);
-    panel.append(...extra, btn(session ? 'Next position' : 'Done', () => { if (!session) return library(); session.i++; (Date.now() - session.started > 20 * 60000) ? summary() : exercise(); }, 'primary'));
+    panel.append(...extra, btn(session ? 'Next position' : 'Done', () => { if (!session) return single?.replay ? progress() : library(); session.i++; (Date.now() - session.started > 20 * 60000) ? summary() : exercise(); }, 'primary'));
   };
 
   // Positional drills: answer is computed from the position.
@@ -215,7 +241,7 @@ function summary() {
   const r = session?.results || [];
   const mins = session ? Math.round((Date.now() - session.started) / 60000) : 0;
   app.innerHTML = '<h1>Session complete</h1>';
-  app.append(h(`<div class="card">${r.filter(x => x.success).length} of ${r.length} fully correct in ${mins} min. Missed patterns come back tomorrow in new positions.</div>`), btn('Back to Today', () => { session = null; today(); }, 'primary'));
+  app.append(h(`<div class="card">${r.filter(x => x.success).length} of ${r.length} fully correct in ${mins} min. ${session?.replay ? 'This was a replay, so it was not scored.' : 'Missed patterns come back tomorrow in new positions.'}</div>`), btn('Back to Today', () => { session = null; today(); }, 'primary'));
   session = null;
 }
 
@@ -261,7 +287,16 @@ function progress() {
     </table><p class="muted">Median time per position: ${ms.length ? Math.round(ms[ms.length >> 1] / 1000) + ' s' : '—'}. These are separate measures. None of them is a rating.</p></div>
     <h2>Patterns</h2><div class="card"><table><tr><th>Pattern</th><th>Correct</th><th>Next review</th></tr>
     ${Object.values(states).map(s => `<tr><td>${esc(byId[s.id]?.name)}${mastered(s) ? ' ✓' : ''}</td><td>${s.ok}/${s.seen}${s.lapses ? ` · ${s.lapses} repeat misses` : ''}</td><td>${s.due <= Date.now() ? 'Due now' : esc(new Date(s.due).toLocaleDateString())}</td></tr>`).join('') || '<tr><td colspan="3">Nothing yet.</td></tr>'}</table></div>
-    <h2>Training history</h2><div class="card"><table>${attempts.slice(-50).reverse().map(a => `<tr><td>${esc(new Date(a.at).toLocaleString())}</td><td>${esc(byId[a.family]?.name || a.family)}</td><td class="${a.success ? 'ok' : 'no'}">${a.success ? 'Correct' : 'Missed'}</td></tr>`).join('') || '<tr><td>Nothing yet.</td></tr>'}</table></div>`;
+    <h2>Past sessions</h2><div class="card" id="past"></div>
+    <h2>Training history</h2><div class="card"><table>${attempts.slice(-50).reverse().map(a => `<tr><td>${esc(new Date(a.at).toLocaleString())}</td><td>${esc(byId[a.family]?.name || a.family)}</td><td class="${a.success ? 'ok' : 'no'}">${a.success ? 'Correct' : 'Missed'}</td><td><button type="button" class="btn" data-replay="${esc(a.id)}">Replay</button></td></tr>`).join('') || '<tr><td>Nothing yet.</td></tr>'}</table></div>`;
+  const past = app.querySelector('#past');
+  for (const s of sessions.slice(-20).reverse()) past.append(h(`<div>${esc(sessionLabel(s))}</div>`), btn('Replay session', () => replaySession(s)));
+  if (!sessions.length) past.textContent = 'No sessions yet.';
+  app.querySelectorAll('[data-replay]').forEach(b => b.onclick = () => {
+    const item = itemFor(attempts.find(a => String(a.id) === b.dataset.replay));
+    if (!item) { b.textContent = 'Not available'; b.disabled = true; return; }
+    session = null; exercise({ ...item, role: 'Practice', replay: true });
+  });
 }
 
 // ---------- Games ----------
@@ -310,6 +345,14 @@ function gamesView() {
 }
 
 const views = { today, library, progress, games: gamesView };
+// Switching reloads the page so nothing still running can save into the other player's record.
+const picker = document.getElementById('player');
+picker.append(...PLAYERS.map(id => new Option(nameOf(id), id, false, id === current())));
+picker.onchange = () => { choose(picker.value); location.reload(); };
+document.getElementById('rename').onclick = () => {
+  const name = prompt('Name for this player:', nameOf(current()));
+  if (name?.trim()) { rename(current(), name); picker.selectedOptions[0].textContent = nameOf(current()); }
+};
 function setNav(v) { document.querySelectorAll('nav button').forEach(b => b.classList.toggle('on', b.dataset.view === v)); }
 document.querySelectorAll('nav button').forEach(b => b.onclick = () => { session = null; setNav(b.dataset.view); views[b.dataset.view](); });
 

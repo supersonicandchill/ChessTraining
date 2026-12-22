@@ -1,0 +1,7 @@
+node_modules/
+__pycache__/
+*.zst
+*.csv
+.DS_Store
+.env
+_site/

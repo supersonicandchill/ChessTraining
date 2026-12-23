@@ -31,6 +31,7 @@ jobs:
       - name: Publish site to gh-pages
         run: |
           mkdir /tmp/site && cp -r index.html css js vendor data LICENSE /tmp/site/ && touch /tmp/site/.nojekyll
+          python tools/stamp.py /tmp/site "${GITHUB_SHA::8}"
           cd /tmp/site && git init -q -b gh-pages
           git config user.name github-actions
           git config user.email github-actions@users.noreply.github.com

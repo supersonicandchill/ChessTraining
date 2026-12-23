@@ -52,3 +52,6 @@ Every push to `main` runs `.github/workflows/deploy.yml`: tests, builds the puzz
 ## Licences
 GPL-3.0 (see `LICENSE`). [chess.js](https://github.com/jhlywa/chess.js) BSD-2-Clause. [Stockfish.js](https://github.com/nmrugg/stockfish.js) 19.0.2 GPL-3.0 (source at that link).
 Piece drawings by Colin M.L. Burnett (GPL/BSD/GFDL), taken from [python-chess](https://github.com/niklasf/python-chess).
+
+## Plain words
+The **Plain words** box in the header (on by default, saved per player) swaps chess jargon and move shorthand for kid-level wording without losing your place. Underlined words open a definition; the **Words** tab has how pieces move and a word list.

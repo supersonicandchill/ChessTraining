@@ -6,7 +6,7 @@ header{background:var(--navy);color:#fff;display:flex;flex-wrap:wrap;gap:8px;ali
 nav{display:flex;gap:4px}
 .who{display:flex;gap:6px;align-items:center}
 .who select,.who button{font:inherit;font-size:.95rem;background:#fff;color:var(--navy);border:0;border-radius:6px;padding:4px 8px;min-height:36px;cursor:pointer}
-nav button{background:none;border:0;border-bottom:3px solid transparent;color:#fff;font:inherit;padding:6px 8px;cursor:pointer}
+nav button{background:none;border:0;border-bottom:3px solid transparent;color:#fff;font:inherit;padding:6px 6px;cursor:pointer}
 nav button.on{border-color:var(--amber)}
 main{max-width:1000px;margin:0 auto;padding:16px}
 h1{color:var(--navy);font-size:1.5rem;margin:.2em 0 .4em}
@@ -42,3 +42,11 @@ td,th{text-align:left;padding:6px 4px;border-bottom:1px solid var(--line);vertic
 .bar b{display:block;height:100%;background:var(--teal)}
 textarea,select{font:inherit;width:100%;padding:8px;border:1px solid var(--line);border-radius:8px;background:#fff;color:var(--ink)}
 select{width:auto}
+body:not(.plain) .p{display:none}
+body.plain .g{display:none}
+.switch{display:flex;gap:6px;align-items:center;min-height:36px;cursor:pointer;white-space:nowrap}
+.switch input{width:20px;height:20px;accent-color:var(--amber)}
+.who,nav{flex-wrap:wrap}
+.btn.choice{display:block;width:100%;text-align:left}
+.term{font:inherit;color:inherit;background:none;border:0;border-bottom:2px dotted var(--teal);padding:0;cursor:pointer}
+.tip{position:fixed;left:12px;right:12px;bottom:calc(12px + env(safe-area-inset-bottom));max-width:520px;margin:0 auto;background:#fff;color:var(--ink);border:2px solid var(--navy);border-radius:12px;padding:14px;box-shadow:0 6px 24px rgba(0,0,0,.25);z-index:10}

@@ -31,6 +31,7 @@ const ASK = { isolated: 'Tap a lonely pawn (no pawn friends in the lanes beside 
   backward: 'Tap a left-behind pawn.', passed: 'Tap a runner pawn (no enemy pawn can stop it).', openFile: 'Tap any square in an empty lane (no pawns in it).',
   outpost: 'Tap a square that would be a safe treehouse for a knight of the side whose turn it is.', badBishop: 'Tap the boxed-in bishop of the side whose turn it is.',
   loose: 'Tap a piece nobody is guarding (not a pawn or king).' };
+const PIECE_NAME = { p: 'pawn', n: 'knight', b: 'bishop', r: 'rook', q: 'queen', k: 'king' };
 const ROLE = { Review: 'Practising an old one', Focus: 'Today\'s lesson', Recognition: 'What do you see?', 'Board reading': 'Look at the board', 'Deep calculation': 'Think ahead', 'From your game': 'From your game', Practice: 'Practice' };
 
 async function reload() {
@@ -63,7 +64,7 @@ function today() {
   }
   const f = plan.focus, card = h(`<div class="card"><p class="muted">Most valuable thing to learn today</p>
     <h1>${name(f)}</h1><p>${idea(f)}</p><p>${two(`<b>What to look for:</b> ${esc(f.cue)}`, `<b>Remember:</b> ${esc(PLAIN[f.id][2])}`)}</p>
-    <div class="p"><b>How each puzzle works:</b><br>1. Guess what trick is on the board.<br>2. Make your move: tap your piece, then tap where it goes.<br>3. Guess what the other player will do.<br>4. Read why.<br><span class="muted">Tap any underlined word to see what it means. Try it: check.</span></div>
+    <div class="p"><b>How each puzzle works:</b><br>1. Read the dark box above the board. It says your colour and your job.<br>2. Tap your piece, then tap a dot.<br>3. Read why.<br><span class="muted">Tap any underlined word to see what it means. Try it: check.</span></div>
     <p class="muted">${plan.items.length} positions · about 15–20 minutes · ${done} answered today</p></div>`);
   card.append(btn('Start training', async b => {
     b.disabled = true;
@@ -92,7 +93,14 @@ async function exercise(single) {
   const [wrap, panel] = layout.children;
   app.append(layout);
   let onMove = () => {}, onSquare = null;
-  const board = Board(wrap.firstChild, { onMove: m => onMove(m), onSquare: s => onSquare?.(s) });
+  const board = Board(wrap.firstChild, { onMove: m => onMove(m), onSquare: s => onSquare?.(s), onOther: () => tell('That is THEIR piece', `Tap a ${myName} piece.`) });
+  const bar = h('<div class="turn" role="status"></div>'), foot = h('<p class="side muted"></p>');
+  wrap.prepend(bar); wrap.append(foot);
+  const easy = document.body.classList.contains('plain');
+  const toMoveNow = item.fen.split(' ')[1], myName = toMoveNow === 'w' ? 'White' : 'Black', theirName = toMoveNow === 'w' ? 'Black' : 'White';
+  const tell = (job, more = '') => { bar.innerHTML = `<div><span class="chip ${toMoveNow}"></span>You are <b>${myName}</b></div><div class="job">${esc(job)}</div>${more ? `<div>${esc(more)}</div>` : ''}`; };
+  foot.textContent = `Your side (${myName}) is at the bottom. Theirs (${theirName}) is at the top.`;
+  window.scrollTo(0, 0);
   const rec = { puzzleId: item.id, family: item.family, identified: null, move: null, calc: null, candidates: null, role: item.role };
   const t0 = Date.now();
   const pat = byId[item.family];
@@ -100,7 +108,7 @@ async function exercise(single) {
 
   const finish = async extra => {
     rec.ms = Date.now() - t0;
-    const success = rec.move === true && rec.identified !== false;
+    const success = rec.move === true && rec.identified !== false && !rec.hint;
     const prev = states[item.family];
     rec.at = Date.now();
     rec.area = item.personal ? 'game' : pat.area;
@@ -126,10 +134,13 @@ async function exercise(single) {
     board.set(item.fen, { flip: toMove === 'b' });
     say(h(`<h2>Read the board</h2>`), h(`<p>${toMove === 'w' ? 'White' : 'Black'} to move. <b>${two(esc(QUESTIONS[item.family]), esc(ASK[item.family]))}</b></p>`));
     let answered = false;
+    tell('Do not move anything. Tap ONE square.', 'The question is next to or under the board.');
+    say(h('<h2>Your question</h2>'), h(`<p><b>${two(esc(QUESTIONS[item.family]), esc(ASK[item.family].replace('of the side whose turn it is', 'that belongs to ' + myName)))}</b></p>`));
     onSquare = s => {
       if (answered) return true;
       answered = true;
       rec.move = item.answers.includes(s);
+      tell(rec.move ? '✓ You got it' : '✗ Not that square', 'The right squares have a green outline. Read why, then press Next.');
       board.mark({ ...Object.fromEntries(item.answers.map(a => [a, 'answer'])), ...(rec.move ? {} : { [s]: 'wrong' }) });
       finish([h(`<div class="card"><p class="${rec.move ? 'ok' : 'no'}">${rec.move ? 'Correct.' : 'Not that square.'}</p>
         <p><b>${name(pat)}:</b> ${idea(pat)}</p><p>${cue(pat)}</p><p>All answers: ${esc(item.answers.join(', '))} (outlined).</p></div>`)]);
@@ -148,6 +159,7 @@ async function exercise(single) {
   show(false);
 
   const recognize = () => {
+    if (easy) return decide();
     if (item.personal) return candidates();
     const others = PATTERNS.filter(p => p.id !== item.family && p.area !== 'positional' && (p.area === 'endgame') === (pat.area === 'endgame'))
       .sort(() => Math.random() - .5).slice(0, 3);
@@ -160,12 +172,14 @@ async function exercise(single) {
       // The right answer is held back until after the move so it cannot give the move away.
       list.after(btn('Now find the move', candidates, 'primary'));
     }, 'choice'); choice.innerHTML = two(esc(o.name), `<b>${esc(PLAIN[o.id][0])}</b> (${esc(o.name)})<br><small>${esc(PLAIN[o.id][2])}</small>`); list.append(choice); });
+    tell('Look first. Do not move yet.', 'Answer the question next to or under the board.');
     say(h(`<h2>1. What do you notice?</h2>`), h(`<p>${two(`${side} to move. Scan checks, captures and threats for both sides. Which idea is in this position?`, `It is ${side}\'s turn. Look for any check, capture or threat, for you and for them. Which trick do you see?`)}</p>`), list);
   };
 
   const candidates = () => {
     if (item.role !== 'Deep calculation') return decide();
     const picked = [], out = h('<p>None yet.</p>');
+    tell('Try out ideas', `Tap ${myName} pieces. Nothing really moves yet.`);
     say(h(`<h2>${two('2. Candidate moves', '2. Moves you are thinking about')}</h2>`), h(`<p>${two('Enter up to three moves worth calculating. They are not played yet.', 'Try up to three moves you like, by tapping them on the board. Nothing really moves yet. Then press the button.')}</p>`), out);
     const go = () => { rec.candidates = picked.includes(solution[0]); decide(); };
     panel.append(btn('I have my candidates', () => picked.length && go(), 'primary'));
@@ -179,7 +193,14 @@ async function exercise(single) {
   };
 
   const decide = () => {
-    say(h(`<h2>${ply ? 'Continue the line' : 'Decide'}</h2>`), h(`<p>${two(`${side} to move. Play your move on the board.`, `You are ${side}. Tap your piece, then tap where it should go.`)}</p>`));
+    say(h(`<h2>${two(ply ? 'Continue the line' : 'Decide', ply ? 'Your move again' : 'Your move')}</h2>`), h(`<p>${two(`${side} to move. Play your move on the board.`, `You are ${side}. Tap your piece, then tap where it should go.`)}</p>`));
+    const last = ply ? solution[ply - 1] : item.lastMove;
+    const moved = last && game.get(last.slice(2, 4));
+    tell(`Your turn: find the best ${myName} move`, moved ? `${theirName} just moved a ${PIECE_NAME[moved.type]} from ${last.slice(0, 2)} to ${last.slice(2, 4)} (orange squares).` : '');
+    if (easy) {
+      panel.append(h('<p>Tap your piece. Dots show where it can go. Tap a dot.</p>'));
+      if (!item.personal) panel.append(btn('Give me a hint', b => { rec.hint = true; b.replaceWith(h(`<p class="card"><b>${esc(PLAIN[pat.id][0])}.</b> ${esc(PLAIN[pat.id][2])}</p>`)); }));
+    }
     show(true);
     onMove = async m => {
       const u = uci(m), probe = new Chess(game.fen());
@@ -195,7 +216,8 @@ async function exercise(single) {
 
   const predict = () => {
     const reply = () => { const r = solution[ply]; game.move({ from: r.slice(0, 2), to: r.slice(2, 4), promotion: r[4] }); ply++; ply >= solution.length ? (rec.move = true, show(false), explain()) : decide(); };
-    if (rec.calc !== null) { show(false); return void setTimeout(reply, 500); }
+    if (easy || rec.calc !== null) { show(false); tell('Good move! Wait, they are answering…'); return void setTimeout(reply, 900); }
+    tell(`Guess what ${theirName} does`, `This time move a ${theirName} piece, as if you were them.`);
     say(h(`<h2>${two('Calculate', 'Think like the other player')}</h2>`), h(`<p>${two('Good. Before the opponent moves: what is their best reply? Enter it on the board.', 'Good move! Now pretend you are them. Move THEIR piece the way you think they will answer.')}</p>`));
     show(true);
     onMove = m => {
@@ -208,6 +230,7 @@ async function exercise(single) {
 
   const wrong = async (u, after) => {
     rec.move = false;
+    tell('✗ Not the best move', 'The orange squares show what you played. Read why below or beside the board.');
     const before = game.fen(), played = sanOf(before, u);
     board.set(after, { flip: me === 'b', marks: lastMarks(u) });
     const box = h(`<div class="card"><p class="no">${mv(played)} is not the solution.</p><p class="muted">Asking the engine why…</p></div>`);
@@ -230,6 +253,7 @@ async function exercise(single) {
 
   const explain = (lead = []) => {
     const good = rec.move;
+    if (good) tell('✓ You got it', 'Read why, then press Next position.');
     const answer = sanLine(item.fen, solution);
     if (!lead.length) say();
     const card = h(`<div class="card">${good ? '<p class="ok">Correct move.</p>' : ''}
@@ -240,7 +264,8 @@ async function exercise(single) {
       ${item.alt ? `<p><b>Why not ${mv(sanOf(item.fen, item.alt.move))}?</b> ${two(`It is the engine's second choice and clearly worse (${esc(item.alt.eval)} vs ${esc(item.best)}).`, 'The computer liked it second best, and it is much weaker.')}</p>` : ''}
       <p class="muted">${esc(item.personal ? `Checked with ${engine.ENGINE_NAME}, depth ${item.depth}.` : `Solution checked with ${data.meta.engine}, ${data.meta.settings}.`)}
       ${item.source ? ` <a href="${esc(item.source)}" target="_blank" rel="noopener">Source game</a> · Lichess puzzle ${esc(item.id)}, rating ${esc(item.rating)}` : ''}</p></div>`);
-    const replay = btn('Replay solution', () => {
+    const replay = btn('Show me the answer on the board', () => {
+      tell('Watch', `${myName} moves first, then ${theirName} answers.`);
       const c = new Chess(item.fen); let i = 0;
       board.set(c.fen(), { flip: me === 'b' });
       const step = () => { const u = solution[i++]; if (!u || !wrap.isConnected) return; c.move({ from: u.slice(0, 2), to: u.slice(2, 4), promotion: u[4] }); board.set(c.fen(), { flip: me === 'b', marks: lastMarks(u) }); setTimeout(step, 800); };

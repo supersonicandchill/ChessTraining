@@ -3,7 +3,7 @@ import { Chess } from '../vendor/chess.js';
 let PIECES;
 export async function loadPieces() { PIECES ||= await (await fetch(new URL('../vendor/pieces.json', import.meta.url))).json(); }
 const NAMES = { p: 'pawn', n: 'knight', b: 'bishop', r: 'rook', q: 'queen', k: 'king' };
-export function Board(el, { onMove, onSquare } = {}) {
+export function Board(el, { onMove, onSquare, onOther } = {}) {
   let chess = new Chess(), flip = false, sel = null, marks = {}, enabled = false, promo = null;
   const files = 'abcdefgh';
   function draw() {
@@ -45,6 +45,7 @@ export function Board(el, { onMove, onSquare } = {}) {
         const move = { from: sel, to: s }; sel = null; draw(); return onMove?.(move);
       }
     }
+    if (pc && pc.color !== chess.turn()) onOther?.();
     sel = pc && pc.color === chess.turn() && sel !== s ? s : null;
     promo = null; draw();
   }

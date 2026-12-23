@@ -14,7 +14,7 @@ export function setupPlain(box) {
 export const two = (grown, plain) => `<span class="g">${grown}</span><span class="p">${plain}</span>`;
 
 const re = new RegExp(`\\b(${Object.keys(GLOSSARY).sort((a, b) => b.length - a.length).join('|')})(s|es|d)?\\b`, 'gi');
-const SKIP = 'button,select,textarea,a,h1,h2,.board,.promo,.term,.defs,.nodefs';
+const SKIP = 'button,select,textarea,a,h1,h2,.board,.promo,.term,.turn,.side,.nodefs';
 export function linkTerms(root) {
   let tip;
   const close = () => { tip?.remove(); tip = null; };

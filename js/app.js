@@ -8,7 +8,7 @@ import { PLAYERS, current, nameOf, choose, rename } from './players.js';
 import * as engine from './engine.js';
 import { analyseGame, parseGame, describe, uci } from './analysis.js';
 import { Board, loadPieces } from './board.js';
-import { PLAIN, moveWords } from './plain.js';
+import { PLAIN, moveWords, story, verdict } from './plain.js';
 import { two, setupPlain, linkTerms, wordsPage } from './words.js';
 
 const app = document.getElementById('app');
@@ -233,21 +233,20 @@ async function exercise(single) {
     tell('✗ Not the best move', 'The orange squares show what you played. Read why below or beside the board.');
     const before = game.fen(), played = sanOf(before, u);
     board.set(after, { flip: me === 'b', marks: lastMarks(u) });
-    const box = h(`<div class="card"><p class="no">${mv(played)} is not the solution.</p><p class="muted">Asking the engine why…</p></div>`);
+    const box = h(`<div class="card"><p class="no">${two(`${esc(played)} is not the solution.`, `Not that one. Here is what you tried: ${esc(story(before, [u], me)[0])}`)}</p><p>Checking what happens next…</p></div>`);
     say(box);
-    let why, plain;
+    let why, next;
     try {
       const c = new Chess(after);
-      if (c.isDraw()) why = plain = 'That move ends the game in a tie.';
+      if (c.isDraw()) why = next = 'That move ends the game in a tie.';
       else {
         const a = await engine.analyse(after, 12);
         const line = a.lines[0];
-        const n = Math.abs(line.score / 100).toFixed(1);
-        plain = `The computer would answer: ${sanLine(after, line.pv.slice(0, 4)).split(' ').map(moveWords).join(', then ')}. ${line.mate > 0 ? 'That ends with your king checkmated.' : `After that it thinks ${line.score >= 0 ? 'they are' : 'you are'} ahead by about ${n} pawns\' worth.`}`;
+        next = `<b>Here is the problem. This can happen next:</b><ol>${story(after, line.pv.slice(0, 4), me).map(t => `<li>${esc(t)}</li>`).join('')}</ol>${esc(verdict(line))}`;
         why = `The engine's reply is ${sanLine(after, line.pv.slice(0, 4))}. ${line.mate > 0 ? 'That forces mate against you.' : `Evaluation for the opponent: ${(line.score / 100).toFixed(1)} pawns.`} (${engine.ENGINE_NAME}, depth ${line.depth})`;
       }
-    } catch (e) { why = plain = 'The engine could not run on this device: ' + e.message; }
-    box.lastElementChild.innerHTML = two(esc(why), esc(plain));
+    } catch (e) { why = next = 'The computer could not check this move on this device: ' + esc(e.message); }
+    box.lastElementChild.innerHTML = two(esc(why), next);
     explain([box]);
   };
 
@@ -258,11 +257,11 @@ async function exercise(single) {
     if (!lead.length) say();
     const card = h(`<div class="card">${good ? '<p class="ok">Correct move.</p>' : ''}
       ${rec.identified === false ? `<p class="no">The pattern here was ${name(pat)}.</p>` : ''}
-      <p><b>${item.personal ? 'From your game' : name(pat)}:</b> ${item.personal ? esc(item.note) : idea(pat)}</p>
-      ${item.personal ? `<p>You played ${mv(item.played)}.</p>` : `<p>${cue(pat)}</p>`}
-      <p><b>${two('Solution', 'The winning moves (yours, theirs, and so on)')}:</b> ${line(answer)}</p>
-      ${item.alt ? `<p><b>Why not ${mv(sanOf(item.fen, item.alt.move))}?</b> ${two(`It is the engine's second choice and clearly worse (${esc(item.alt.eval)} vs ${esc(item.best)}).`, 'The computer liked it second best, and it is much weaker.')}</p>` : ''}
-      <p class="muted">${esc(item.personal ? `Checked with ${engine.ENGINE_NAME}, depth ${item.depth}.` : `Solution checked with ${data.meta.engine}, ${data.meta.settings}.`)}
+      <div><b>${two('Solution', good ? 'What you just did, move by move' : 'The right way')}:</b> ${two(line(answer), `<ol>${story(item.fen, solution, me).map(t => `<li>${esc(t)}</li>`).join('')}</ol>`)}</div>
+      <p><b>${item.personal ? 'From your game' : two(esc(pat.name), `The trick is called: ${esc(PLAIN[pat.id][0])}`)}.</b> ${item.personal ? esc(item.note) : two(esc(pat.idea), '')}</p>
+      ${item.personal ? `<p>You played ${mv(item.played)}.</p>` : `<p>${two(esc(pat.cue), `<b>Next time:</b> ${esc(PLAIN[pat.id][2])}`)}</p>`}
+      ${item.alt ? `<p class="g"><b>Why not ${mv(sanOf(item.fen, item.alt.move))}?</b> ${two(`It is the engine's second choice and clearly worse (${esc(item.alt.eval)} vs ${esc(item.best)}).`, 'The computer liked it second best, and it is much weaker.')}</p>` : ''}
+      <p class="muted g">${esc(item.personal ? `Checked with ${engine.ENGINE_NAME}, depth ${item.depth}.` : `Solution checked with ${data.meta.engine}, ${data.meta.settings}.`)}
       ${item.source ? ` <a href="${esc(item.source)}" target="_blank" rel="noopener">Source game</a> · Lichess puzzle ${esc(item.id)}, rating ${esc(item.rating)}` : ''}</p></div>`);
     const replay = btn('Show me the answer on the board', () => {
       tell('Watch', `${myName} moves first, then ${theirName} answers.`);

@@ -1,3 +1,4 @@
+import { Chess } from '../vendor/chess.js';
 // Plain-words layer. Both wordings are put on the page and CSS shows one, so switching never loses your place.
 // Each entry: [plain name, short picture story, rule to remember]
 export const PLAIN = {
@@ -84,4 +85,35 @@ export function moveWords(san) {
   const [, piece, file, rank, takes, to, promo] = m;
   const from = file && rank ? ` on ${file}${rank}` : file ? ` on the ${file}-file` : rank ? ` on row ${rank}` : '';
   return `${PIECE[piece] || 'pawn'}${from} ${takes ? 'takes on' : 'to'} ${to}${promo ? ` and becomes a ${PIECE[promo]}` : ''}${end}`;
+}
+
+// Moves told the way you would say them across the table. "me" is the player's colour, 'w' or 'b'.
+export function story(fen, moves, me) {
+  const game = new Chess(fen), name = { p: 'pawn', n: 'knight', b: 'bishop', r: 'rook', q: 'queen', k: 'king' };
+  const them = me === 'w' ? 'Black' : 'White', out = [];
+  for (const u of moves) {
+    let m;
+    try { m = game.move({ from: u.slice(0, 2), to: u.slice(2, 4), promotion: u[4] }); } catch { break; }
+    const mine = m.color === me, piece = name[m.piece], owner = mine ? 'Your' : `${them}'s`;
+    let text;
+    if (/^O-O/.test(m.san)) text = `${mine ? 'You castle' : `${them} castles`} (the king slides two squares and the rook hops over)`;
+    else if (m.captured) text = `${owner} ${piece} on ${m.from} takes ${mine ? 'their' : 'your'} ${name[m.captured]} on ${m.to}`;
+    else text = `${mine ? 'You move your' : `${them} moves their`} ${piece} from ${m.from} to ${m.to}`;
+    if (m.promotion) text += ` and it turns into a ${name[m.promotion]}`;
+    text += '.';
+    if (game.isCheckmate()) text += ` Checkmate. ${mine ? 'You win.' : 'You lose.'}`;
+    else if (game.inCheck()) text += ` That is check on ${mine ? 'their' : 'your'} king.`;
+    out.push(text);
+  }
+  return out;
+}
+
+// What the computer's score means, told from the player's side. score/mate are from the OPPONENT's side.
+export function verdict({ score, mate }) {
+  if (mate > 0) return 'So they can force checkmate on you.';
+  if (score >= 500) return 'So they end up way ahead and should win.';
+  if (score >= 200) return 'So they end up clearly ahead, about like having an extra knight or bishop.';
+  if (score >= 80) return 'So they end up a little ahead, about like having an extra pawn.';
+  if (score > -80) return 'So the game is about even, and you missed your chance to get ahead.';
+  return 'You are still ahead, but there was a much stronger move.';
 }
